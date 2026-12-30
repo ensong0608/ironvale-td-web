@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>Ironvale TD</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<link rel="manifest" href="index.manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script>
+(function () {
+	const CDN_BASE = 'https://raw.githubusercontent.com/ensong0608/ironvale-td-web/d650fc9422915d8dee74d06ea39cee6357bd5397/';
+	const PCK_PARTS = ['index.pck.000', 'index.pck.001'];
+	const TOTAL_PCK_BYTES = 132801136;
+	const TOTAL_WASM_BYTES = 32012415;
+	const origFetch = window.fetch.bind(window);
+
+	window.fetch = function (input, init) {
+		const rawUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+		const cleanPath = rawUrl.split('?')[0].split('#')[0];
+
+		if (cleanPath.endsWith('.wasm')) {
+			if (init && init.method && init.method.toUpperCase() === 'HEAD') {
+				return Promise.resolve(new Response(null, {
+					status: 200,
+					headers: {
+						'Content-Type': 'application/wasm',
+						'Content-Length': String(TOTAL_WASM_BYTES),
+					},
+				}));
+			}
+			return origFetch(CDN_BASE + 'index.wasm', { mode: 'cors', credentials: 'omit' }).then(function (resp) {
+				if (!resp.ok) {
+					throw new Error('Failed to load index.wasm: HTTP ' + resp.status);
+				}
+				return new Response(resp.body, {
+					status: 200,
+					headers: {
+						'Content-Type': 'application/wasm',
+						'Content-Length': String(TOTAL_WASM_BYTES),
+					},
+				});
+			});
+		}
+
+		if (cleanPath.endsWith('.pck')) {
+			if (init && init.method && init.method.toUpperCase() === 'HEAD') {
+				return Promise.resolve(new Response(null, {
+					status: 200,
+					headers: {
+						'Content-Type': 'application/octet-stream',
+						'Content-Length': String(TOTAL_PCK_BYTES),
+					},
+				}));
+			}
+			let partIdx = 0;
+			let reader = null;
+			const stream = new ReadableStream({
+				async pull(controller) {
+					while (true) {
+						if (!reader) {
+							if (partIdx >= PCK_PARTS.length) {
+								controller.close();
+								return;
+							}
+							const partName = PCK_PARTS[partIdx++];
+							const resp = await origFetch(CDN_BASE + partName, { mode: 'cors', credentials: 'omit' });
+							if (!resp.ok) {
+								controller.error(new Error('Failed to load ' + partName + ': HTTP ' + resp.status));
+								return;
+							}
+							reader = resp.body.getReader();
+						}
+						const { done, value } = await reader.read();
+						if (done) {
+							reader = null;
+							continue;
+						}
+						controller.enqueue(value);
+						return;
+					}
+				},
+				cancel(reason) {
+					if (reader) {
+						return reader.cancel(reason);
+					}
+				},
+			});
+			return Promise.resolve(new Response(stream, {
+				status: 200,
+				headers: {
+					'Content-Type': 'application/octet-stream',
+					'Content-Length': String(TOTAL_PCK_BYTES),
+				},
+			}));
+		}
+
+		return origFetch(input, init);
+	};
+}());
+		</script>
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":132801136,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
